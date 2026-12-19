@@ -1,9 +1,10 @@
 # Screenshot sources and usage terms
 
-These six in-game screenshots were supplied by the project maintainer on
-2026-11-06. The 2560 x 1440 PNG captures were resized to 1920 x 1080 with Pillow's
-Lanczos filter and encoded as WebP at quality 90 with compression method 6.
-The six WebP files total about 1.88 MB, down from 29.25 MB of PNG captures.
+These eight in-game screenshots were supplied by the project maintainer
+(six on 2026-11-06, [fmg-rich-text.webp](fmg-rich-text.webp) on 2026-12-02, and
+[preset-import.webp](preset-import.webp) on 2026-12-03). The PNG captures were
+resized to 1920 x 1080 with Pillow's Lanczos filter and encoded as WebP at
+quality 90 with compression method 6. The eight WebP files total about 2.05 MB.
 Keep original captures outside the repository. These images use ordinary Git.
 
 | File | Content |
@@ -13,7 +14,9 @@ Keep original captures outside the repository. These images use ordinary Git.
 | [starting-armament-draft.webp](starting-armament-draft.webp) | Fire damage staged as a starting armament effect |
 | [starting-armament-applied.webp](starting-armament-applied.webp) | Applied fire damage effect and its icon in the equipment screen |
 | [presets.webp](presets.webp) | A saved preset with six normal and Deep Relic templates |
+| [preset-import.webp](preset-import.webp) | Importing a shared `ERN1-` preset code with live slot previews, auto-filled name, and direct draft loading |
 | [expedition-read-only.webp](expedition-read-only.webp) | Equipped relics during an expedition, where editing is unavailable |
+| [fmg-rich-text.webp](fmg-rich-text.webp) | Inline `<font color>` tags from modded FMG descriptions rendered in tiles, tooltips, and the effect browser alongside the game UI |
 
 The images document ERN Relics running in Elden Ring Nightreign. Game imagery
 belongs to its respective rights holders, including FromSoftware and Bandai

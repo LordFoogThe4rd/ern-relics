@@ -237,19 +237,33 @@ HRESULT STDMETHODCALLTYPE present1_hook(IDXGISwapChain1 *chain, UINT sync, UINT 
     presenting = nested;
     return result;
 }
+struct SwapChainResize {
+    Renderer &state;
+    SwapChainResize(const SwapChainResize &) = delete;
+    SwapChainResize &operator=(const SwapChainResize &) = delete;
+    SwapChainResize(Renderer &r, IDXGISwapChain *chain) : state(r) {
+        std::lock_guard lock(state.mutex);
+        if (state.lifecycle.begin_resize(chain_id(chain))) {
+            ImGui::SetCurrentContext(state.imgui);
+            try {
+                reset_resources(state);
+                ++state.stats.resizes;
+            } catch (const std::exception &error) {
+                stop_renderer(state, error.what());
+            }
+        }
+    }
+    ~SwapChainResize() {
+        std::lock_guard lock(state.mutex);
+        state.lifecycle.end_resize();
+    }
+};
+
 HRESULT STDMETHODCALLTYPE resize_hook(IDXGISwapChain *chain, UINT count, UINT width, UINT height,
                                       DXGI_FORMAT format, UINT flags) {
     auto &r = renderer();
-    std::lock_guard lock(r.mutex);
-    if (const auto active = r.lifecycle.active(); active && active->chain == chain_id(chain)) {
-        ImGui::SetCurrentContext(r.imgui);
-        try {
-            reset_resources(r);
-            ++r.stats.resizes;
-        } catch (const std::exception &error) {
-            stop_renderer(r, error.what());
-        }
-    }
+    // DXGI may send window messages. Keep input unlocked while the original runs.
+    SwapChainResize resize(r, chain);
     return original_resize(chain, count, width, height, format, flags);
 }
 

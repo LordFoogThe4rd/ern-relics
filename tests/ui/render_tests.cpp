@@ -1,7 +1,9 @@
 #include "support/check.hpp"
 #include "support/synthetic_rules.hpp"
 #include "support/synthetic_assets.hpp"
+#include "data/rich_text.hpp"
 #include "data/system_fonts.hpp"
+#include "relics/preset_code.hpp"
 #include "ui/editor.hpp"
 #include "ui/presets.hpp"
 #include "ui/diagnostics.hpp"
@@ -469,6 +471,138 @@ void preset_replacement(float height) {
             "Worker failure left a replacement available for confirmation");
 }
 
+void preset_share_and_import(float height) {
+    auto view = fixture(false, false);
+    ern::Preset preset;
+    preset.slots[0] = view.drafts[0]->effects;
+    preset.slots[3] = view.drafts[0]->effects;
+    preset.slots[3]->rows[2].curse = 900001;
+    view.presets = std::make_shared<const std::vector<ern::SavedPreset>>(
+        std::vector<ern::SavedPreset>{{"Fixture preset", preset}});
+    Frame frame(height, view);
+    std::string clipboard;
+    auto &platform = ImGui::GetPlatformIO();
+    platform.Platform_ClipboardUserData = &clipboard;
+    platform.Platform_GetClipboardTextFn = [](ImGuiContext *ctx) -> const char * {
+        return static_cast<std::string *>(ctx->PlatformIO.Platform_ClipboardUserData)->c_str();
+    };
+    platform.Platform_SetClipboardTextFn = [](ImGuiContext *ctx, const char *text) {
+        *static_cast<std::string *>(ctx->PlatformIO.Platform_ClipboardUserData) = text ? text : "";
+    };
+    ern::ui::PresetBrowser browser;
+    browser.selected = "Fixture preset";
+    std::optional<ern::EditorAction> action;
+    const auto bounds = ern::editor_bounds(ImGui::GetIO().DisplaySize.x, height);
+    const auto render = [&] {
+        for (int i = 0; i < 3; ++i) {
+            frame.begin();
+            ern::ui::draw_presets(view, action, browser, frame.appearance,
+                                  &std::get<ern::EquippedRelics>(view.inspection), bounds);
+            Frame::end();
+        }
+    };
+    const auto activate = [&](const char *window, const char *label) {
+        const auto *exact = ImGui::FindWindowByName(window);
+        ImGui::ActivateItemByID(ImHashStr(label, 0, exact ? exact->ID : child(window).ID));
+        render();
+    };
+    const auto import_modal = []() -> const ImGuiWindow & {
+        const auto *window = ImGui::FindWindowByName("Import preset");
+        require(window != nullptr, "Import modal window was not created");
+        return *window;
+    };
+
+    render();
+    activate("/preset-preview_", "Copy code");
+    const auto decoded = ern::decode_preset_code(clipboard);
+    require(!action && std::holds_alternative<ern::PresetCode>(decoded) &&
+                std::get<ern::PresetCode>(decoded) == ern::PresetCode{"Fixture preset", preset} &&
+                browser.feedback.title == "Preset code copied",
+            "Copy code did not write a valid share code and confirmation notice");
+
+    // Open Import preset, paste from clipboard, verify preview cards and overwrite path.
+    activate("render-check", "Import code");
+    require(import_modal().Active, "Import code did not open the import modal");
+    activate("Import preset", "Paste");
+    require(std::string_view(browser.import_dialog.name) == "Fixture preset",
+            "Pasting a named preset code did not pre-fill the preset name");
+    const auto &modal = import_modal();
+    require(modal.Pos.x >= bounds.x - 1 &&
+                modal.Pos.x + modal.Size.x <= bounds.x + bounds.width + 1 &&
+                modal.Pos.y >= bounds.y - 1 &&
+                modal.Pos.y + modal.Size.y <= bounds.y + bounds.height + 1,
+            "The import modal overflowed the editor bounds");
+    for (const auto *window : ImGui::GetCurrentContext()->Windows)
+        if (window->Active && std::strstr(window->Name, "/preset-slot_"))
+            require(window->ScrollMax.y == 0,
+                    "An import preview card clipped its effects or curses");
+    activate("Import preset", "Replace preset");
+    const auto *replaced = action ? std::get_if<ern::ImportPreset>(&*action) : nullptr;
+    require(replaced && replaced->name == "Fixture preset" && replaced->preset == preset &&
+                replaced->mode == ern::PresetSaveMode::Replace &&
+                ImGui::GetCurrentContext()->OpenPopupStack.empty(),
+            "Confirming an existing-name import did not emit a Replace ImportPreset");
+    action.reset();
+
+    // Import with a new name emits Create ImportPreset.
+    activate("render-check", "Import code");
+    activate("Import preset", "Paste");
+    std::copy_n("Shared build", sizeof("Shared build"), browser.import_dialog.name);
+    render();
+    activate("Import preset", "Save preset");
+    const auto *created = action ? std::get_if<ern::ImportPreset>(&*action) : nullptr;
+    require(created && created->name == "Shared build" && created->preset == preset &&
+                created->mode == ern::PresetSaveMode::Create &&
+                ImGui::GetCurrentContext()->OpenPopupStack.empty(),
+            "Importing with a new name did not emit a Create ImportPreset");
+    action.reset();
+
+    // Load directly into drafts from the import modal without saving.
+    activate("render-check", "Import code");
+    activate("Import preset", "Paste");
+    activate("Import preset", "Load into drafts");
+    const auto *loaded = action ? std::get_if<ern::LoadPreset>(&*action) : nullptr;
+    require(loaded && loaded->preset == preset &&
+                ImGui::GetCurrentContext()->OpenPopupStack.empty(),
+            "Loading directly from the import modal did not emit LoadPreset");
+    action.reset();
+
+    // Invalid code disables Save/Load, oversized clipboard reports paste error, Escape closes.
+    clipboard = "ERN1-not-a-valid-code";
+    activate("render-check", "Import code");
+    require(import_modal().Active, "Import modal did not reopen for invalid-code check");
+    activate("Import preset", "Paste");
+    require(std::string_view(browser.import_dialog.code) == clipboard && import_modal().Active,
+            "Pasting invalid code closed the import modal or failed to copy text");
+    activate("Import preset", "Save preset");
+    activate("Import preset", "Load into drafts");
+    require(!action, "An invalid preset code emitted an action");
+    require(import_modal().Active, "Clicking disabled Save/Load closed the import modal");
+    clipboard.assign(sizeof(browser.import_dialog.code) + 16, 'A');
+    activate("Import preset", "Paste");
+    require(!browser.import_dialog.paste_error.empty() && import_modal().Active,
+            "Oversized clipboard paste did not report an error");
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+    render();
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+    render();
+    require(!action && ImGui::GetCurrentContext()->OpenPopupStack.empty(),
+            "Escape did not close the import modal");
+
+    // Import works from the empty state (zero saved presets) and closes cleanly on worker failure.
+    view.presets = std::make_shared<const std::vector<ern::SavedPreset>>();
+    browser.selected.clear();
+    clipboard = *ern::encode_preset_code(preset, "First Build");
+    render();
+    activate("render-check", "Import code");
+    require(import_modal().Active, "Import code was unavailable when no presets were saved");
+    activate("Import preset", "Paste");
+    view.application_error = "Injected worker failure";
+    activate("Import preset", "Save preset");
+    require(!action && ImGui::GetCurrentContext()->OpenPopupStack.empty(),
+            "Worker failure left the import modal open or accepted an import");
+}
+
 void glyph_bounds(float height) {
     const auto view = fixture(false, false);
     Frame frame(height, view);
@@ -681,7 +815,9 @@ void stopped_worker(float height, bool presets) {
         require(!child("Delete preset?").Active && child("/preset-browser_").Active,
                 "Worker failure left a preset confirmation open or changed the active page");
         activate("/preset-preview_", "Delete preset");
+        activate("/preset-preview_", "Copy code");
         activate("/preset-preview_", "Load into drafts");
+        activate("/page-content_", "Import code");
         require(!action && ImGui::GetCurrentContext()->OpenPopupStack.empty(),
                 "The stopped Presets page still accepted preset operations");
     } else {
@@ -1563,6 +1699,156 @@ void tag_text_separation(float height, bool deep) {
                 require(!tag.Contains(v.pos), "An effect or curse label extends behind its tag");
 }
 
+void invalid_and_unsorted_markers(float height) {
+    auto view = fixture(false, false);
+    auto equipped = std::get<ern::EquippedRelics>(view.inspection);
+    // Slot 0: conflicting effects (same exclusion group).
+    equipped.slots[0]->effects.rows[1].effect = 7000402;
+    view.drafts[0] = ern::Draft{*equipped.slots[0], equipped.slots[0]->effects};
+    // Slot 1: valid effects stored out of canonical order.
+    auto unsorted_relic = *equipped.slots[0];
+    unsorted_relic.handle = 2;
+    unsorted_relic.effects = {{7001801, UINT32_MAX}, {7000601, UINT32_MAX}, {7000400, UINT32_MAX}};
+    equipped.slots[1] = unsorted_relic;
+    view.drafts[1] = ern::Draft{unsorted_relic, unsorted_relic.effects};
+    view.inspection = equipped;
+    view.review = ern::review_drafts(view.drafts, &equipped, view.validator(), view.context);
+    Frame frame(height, view);
+    ern::ui::EditorState state;
+    const auto capture = [&]() {
+        frame.begin();
+        ImGui::LogToBuffer();
+        std::optional<ern::EditorAction> action;
+        ern::ui::draw_editor(view, action, state, frame.appearance,
+                             &std::get<ern::EquippedRelics>(view.inspection),
+                             ern::editor_bounds(ImGui::GetIO().DisplaySize.x, height));
+        const std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+        Frame::end();
+        return text;
+    };
+    const auto invalid_text = capture();
+    const float invalid_browser_y = child("/effect-browser_").Pos.y;
+    require(invalid_text.find("Invalid") != std::string::npos &&
+                invalid_text.find("Unsorted") != std::string::npos &&
+                invalid_text.find("Slot 1: ") != std::string::npos &&
+                invalid_text.find("exclusion group") != std::string::npos,
+            "Invalid or unsorted markers were omitted for unedited equipped relics");
+    const auto &carousel = child("/relics_");
+    const auto removed_col = ImGui::ColorConvertFloat4ToU32(ern::ui::removed);
+    bool hovered_invalid = false;
+    for (const auto &v : carousel.DrawList->VtxBuffer)
+        if (v.col == removed_col && v.pos.y < carousel.Pos.y + frame.appearance.px(50)) {
+            ImGui::GetIO().AddMousePosEvent(v.pos.x + 2, v.pos.y + 2);
+            hovered_invalid = true;
+            break;
+        }
+    require(hovered_invalid, "The invalid tile badge was not rendered in the error color");
+    capture();
+    const auto tooltip_text = capture();
+    require(tooltip_text.find("exclusion group") != std::string::npos,
+            "Hovering the invalid badge did not explain why the relic is invalid");
+    ImGui::GetIO().AddMousePosEvent(0, 0);
+    state.selected = 1;
+    const auto unsorted_text = capture();
+    require(std::abs(child("/effect-browser_").Pos.y - invalid_browser_y) <= 1.f &&
+                unsorted_text.find("Effects are stored out of canonical order.") !=
+                    std::string::npos &&
+                unsorted_text.find("Sort effects") != std::string::npos,
+            "Selecting an unsorted relic moved the browser or omitted its Sort effects banner");
+    // When editing is locked, the read-only notice is shown instead of the Sort effects button.
+    view.lock_reason = "Editing is only available at Roundtable Hold.";
+    const auto locked_unsorted_text = capture();
+    require(locked_unsorted_text.find("Unsorted") != std::string::npos &&
+                locked_unsorted_text.find("Roundtable Hold") != std::string::npos &&
+                locked_unsorted_text.find("Sort effects") == std::string::npos,
+            "Locked editing omitted the read-only notice or still offered Sort effects");
+    view.lock_reason.clear();
+    // Transient status feedback is not hidden by the unedited invalid banner.
+    state.selected = 0;
+    state.status = ern::ui::feedback("Preset", "Transient notice", ern::ui::NoticeKind::Info);
+    const auto status_text = capture();
+    require(status_text.find("Transient notice") != std::string::npos,
+            "Unedited invalid banner masked transient status feedback");
+    state.status = {};
+    // Fixing slot 0 clears its Invalid marker and enables Apply.
+    state.selected = 0;
+    view.drafts[0]->effects.rows[1].effect = 7000601;
+    view.review = ern::review_drafts(view.drafts, &equipped, view.validator(), view.context);
+    const auto fixed_text = capture();
+    require(std::abs(child("/effect-browser_").Pos.y - invalid_browser_y) <= 1.f &&
+                fixed_text.find("Invalid") == std::string::npos &&
+                fixed_text.find("1 change") != std::string::npos && !view.review.blocked,
+            "Fixing an invalid relic moved the browser or retained its Invalid marker");
+}
+
+void rich_text_rendering(float height) {
+    auto view = fixture(false, false);
+    auto assets = view.assets();
+    const auto set_rich = [&](std::int32_t id, std::string_view raw) {
+        auto parsed = ern::parse_fmg_text(raw);
+        assets.effect_names[id] = std::move(parsed.plain);
+        if (!parsed.spans.empty())
+            assets.effect_spans[id] = std::move(parsed.spans);
+    };
+    set_rich(7000400, "<font color=\"#4CE070\">Physical Attack +2 (5%)</font>");
+    set_rich(7000402,
+             "Long wrapped effect <font color=\"#FF9933\">(stacks across tiers, +10% bonus "
+             "damage on charged heavy attacks)</font>");
+    view.resources = std::make_shared<const ern::GameAssets>(std::move(assets));
+    Frame frame(height, view);
+    ern::ui::EditorState state;
+    draw_editor(frame, view, state);
+    const auto has_color = [](const ImGuiWindow &window, ImVec4 color) {
+        const auto target = ImGui::ColorConvertFloat4ToU32(color);
+        for (const auto &v : window.DrawList->VtxBuffer)
+            if (v.col == target)
+                return true;
+        return false;
+    };
+    const ImVec4 mod_green = ern::ui::rgb(0x4C, 0xE0, 0x70);
+    const ImVec4 mod_orange = ern::ui::rgb(0xFF, 0x99, 0x33);
+    require(has_color(child("/relics_"), mod_green),
+            "Unedited relic tile did not render FMG rich-text color");
+    require(has_color(child("/editor-content_"), mod_green),
+            "Effect field did not render FMG rich-text color");
+    require(has_color(child("/effect-results_"), mod_green) &&
+                has_color(child("/effect-results_"), mod_orange),
+            "Effect browser did not render both single-line and wrapped FMG rich-text colors");
+    // Editing a row overrides its relic tile text with amber while preserving the browser colors.
+    view.drafts[0]->effects.rows[0].effect = 7000402;
+    draw_editor(frame, view, state);
+    require(!has_color(child("/relics_"), mod_orange) &&
+                has_color(child("/relics_"), ern::ui::amber),
+            "Edited relic tile let FMG orange override the pending-change amber highlight");
+    // Preset preview cards render rich-text spans without clipping.
+    ern::Preset preset;
+    preset.slots[0] = view.drafts[0]->original.effects;
+    view.presets = std::make_shared<const std::vector<ern::SavedPreset>>(
+        std::vector<ern::SavedPreset>{{"Styled preset", preset}});
+    ern::ui::PresetBrowser browser;
+    browser.selected = "Styled preset";
+    std::optional<ern::EditorAction> action;
+    for (int i = 0; i < 3; ++i) {
+        frame.begin();
+        ern::ui::draw_presets(view, action, browser, frame.appearance,
+                              &std::get<ern::EquippedRelics>(view.inspection),
+                              ern::editor_bounds(ImGui::GetIO().DisplaySize.x, height));
+        Frame::end();
+    }
+    require(has_color(child("/preset-slot_"), mod_green),
+            "Preset preview card did not render FMG rich-text color");
+    // Disabling fmg_colors keeps stripped plain text but suppresses inline FMG colors.
+    view.fmg_colors = false;
+    view.drafts[0]->effects = view.drafts[0]->original.effects;
+    draw_editor(frame, view, state);
+    require(!has_color(child("/relics_"), mod_green) &&
+                !has_color(child("/editor-content_"), mod_green) &&
+                !has_color(child("/effect-results_"), mod_green) &&
+                !has_color(child("/effect-results_"), mod_orange),
+            "Disabling fmg_colors still rendered inline FMG colors");
+}
+
 void change_alignment(float height) {
     auto view = fixture(false, false);
     view.drafts[0]->effects.rows[0].effect = 7000402;
@@ -1626,6 +1912,7 @@ int main() {
                 checkbox_alignment(height);
                 preset_padding(height);
                 preset_replacement(height);
+                preset_share_and_import(height);
                 glyph_bounds(height);
                 menu_transition(height);
                 read_only_and_pending(height);
@@ -1640,6 +1927,8 @@ int main() {
                 normal_deep_header(height);
                 centered_empty_state(height);
                 badge_alignment(height);
+                invalid_and_unsorted_markers(height);
+                rich_text_rendering(height);
                 change_alignment(height);
                 tag_text_separation(height, false);
                 tag_text_separation(height, true);

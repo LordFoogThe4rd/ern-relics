@@ -22,6 +22,7 @@ struct RuntimeEnvironment {
     std::string source_label = "Active regulation.bin";
     int hotkey = 0x77;
     bool open_on_start = false;
+    bool fmg_colors = true;
     std::uint32_t equipped_offset = game_layout::equipped_relics;
     bool layout_verified = false;
     std::variant<FileRuleSource, RegulationRules> rules;

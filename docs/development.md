@@ -285,10 +285,11 @@ The public repository accepts issues and forks. PR creation is limited to
 collaborators and authorized automation. Keep pull requests enabled for
 Dependabot and Release Please.
 
-Protect `main`, including administrators, with required PRs and the GitHub Actions
-checks **Quick checks** and **Windows checks**. Require branches to be up to date
-and conversations to be resolved. Block force pushes and branch deletion.
-Require zero approving reviews so the sole maintainer can merge checked PRs.
+Protect `main` with required PRs and the GitHub Actions checks **Quick checks**
+and **Windows checks**, while allowing repository administrators to bypass
+protection (`enforce_admins` disabled). Require branches to be up to date and
+conversations to be resolved. Block force pushes and branch deletion. Require
+zero approving reviews so the sole maintainer can merge checked PRs.
 Documentation-only changes can skip **Windows checks**; GitHub accepts skipped
 required checks. Do not require the manually selected AddressSanitizer job.
 

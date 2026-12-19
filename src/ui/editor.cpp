@@ -26,17 +26,12 @@ void change_value(const std::string &previous, const std::string &current) {
     line("-", previous, removed);
 }
 
+void effect_tooltip(const Appearance &appearance, RichTextView text, ImVec4 default_color = ivory) {
+    rich_tooltip(appearance, text, default_color);
+}
+
 void effect_tooltip(const Appearance &appearance, const std::string &text) {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {appearance.space(2), appearance.space(2)});
-    ImGui::PushFont(ImGui::GetIO().FontDefault);
-    ImGui::BeginTooltip();
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() +
-                           std::min(ImGui::GetFontSize() * 28, ImGui::GetIO().DisplaySize.x * .4f));
-    ImGui::TextUnformatted(text.c_str());
-    ImGui::PopTextWrapPos();
-    ImGui::EndTooltip();
-    ImGui::PopFont();
-    ImGui::PopStyleVar();
+    rich_tooltip(appearance, {text, {}}, ivory);
 }
 
 void change_tooltip(const EditorView &rt, const Appearance &appearance, const Draft &draft,
@@ -100,7 +95,7 @@ void relic_tiles(const EditorView &rt, EditorState &state, const Appearance &app
         const RelicInfo *info = nullptr;
         const Effects *effects = nullptr;
         struct Row {
-            std::string effect_label, curse_label;
+            RichText effect_label, curse_label;
             float effect_height = 0, curse_height = 0;
         };
         std::array<Row, effects_per_relic> rows;
@@ -124,14 +119,15 @@ void relic_tiles(const EditorView &rt, EditorState &state, const Appearance &app
             if (tile.effects->rows[effect].effect == UINT32_MAX)
                 continue;
             tile.rows[effect].effect_label =
-                rt.presentation().describe(tile.effects->rows[effect].effect);
+                rt.presentation().describe_rich(tile.effects->rows[effect].effect);
             tile.rows[effect].effect_height = appearance.space(5);
             tile_height += tile.rows[effect].effect_height;
             if (i >= effects_per_relic ||
                 (state.invalid && tile.effects->rows[effect].curse != UINT32_MAX)) {
                 const auto id = tile.effects->rows[effect].curse;
-                tile.rows[effect].curse_label =
-                    id == UINT32_MAX ? "No curse" : rt.presentation().describe(id);
+                tile.rows[effect].curse_label = id == UINT32_MAX
+                                                    ? RichText{"No curse", {}}
+                                                    : rt.presentation().describe_rich(id);
                 tile.rows[effect].curse_height =
                     std::max(appearance.space(4), ImGui::GetFontSize());
                 tile_height += tile.rows[effect].curse_height;
@@ -177,6 +173,12 @@ void relic_tiles(const EditorView &rt, EditorState &state, const Appearance &app
         const auto &tile = tiles[i];
         const auto *info = tile.info;
         const bool locked = relic && relic_lock_reason(info);
+        const auto validation = relic && !locked
+                                    ? std::optional{rt.validate(relic->item_id, *tile.effects)}
+                                    : std::nullopt;
+        const auto *impossible = validation ? std::get_if<Impossible>(&*validation) : nullptr;
+        const auto *obtainable = validation ? std::get_if<Obtainable>(&*validation) : nullptr;
+        const bool unsorted = obtainable && obtainable->effects != *tile.effects;
         const auto slot_label = "Slot " + std::to_string(i + 1);
         const auto image_pos =
             ImVec2(position.x + appearance.space(2), position.y + appearance.space(2));
@@ -185,10 +187,13 @@ void relic_tiles(const EditorView &rt, EditorState &state, const Appearance &app
                                   : std::string("Empty slot");
         const auto changes =
             rt.editing_supported() && rt.drafts[i] ? changed_effect_count(*rt.drafts[i]) : 0;
-        const auto tag = locked ? std::string("Read only")
+        const auto tag = locked       ? std::string("Read only")
+                         : impossible ? std::string("Invalid")
                          : changes
                              ? std::to_string(changes) + (changes == 1 ? " change" : " changes")
-                             : std::string{};
+                         : unsorted ? std::string("Unsorted")
+                                    : std::string{};
+        const auto tag_color = locked ? muted : impossible ? removed : amber;
         const float tag_width =
             tag.empty() ? 0 : appearance.badge_size(tag.c_str()).x + appearance.space(2);
         const auto displayed_name =
@@ -211,12 +216,17 @@ void relic_tiles(const EditorView &rt, EditorState &state, const Appearance &app
         if (!tag.empty()) {
             const bool tag_hovered = appearance.trailing_badge(
                 tag.c_str(), {position.x, header_top, tile_width, slot_ink.y - slot_ink.x},
-                locked ? muted : amber, 2);
+                tag_color, 2);
             if (tag_hovered) {
-                if (changes)
-                    change_tooltip(rt, appearance, *rt.drafts[i]);
-                else if (locked)
+                if (locked)
                     effect_tooltip(appearance, relic_lock_reason(info));
+                else if (impossible)
+                    effect_tooltip(appearance, impossible->reason);
+                else if (changes)
+                    change_tooltip(rt, appearance, *rt.drafts[i]);
+                else if (unsorted)
+                    effect_tooltip(appearance,
+                                   "Effects are legal, but stored out of canonical order.");
             }
         }
         draw->AddText(nullptr, 0, {header_clip.x, std::round(header_top - slot_ink.x)},
@@ -244,19 +254,21 @@ void relic_tiles(const EditorView &rt, EditorState &state, const Appearance &app
                 const bool effect_changed = rt.editing_supported() && !locked && rt.drafts[i] &&
                                             effects.rows[effect].effect !=
                                                 rt.drafts[i]->original.effects.rows[effect].effect;
-                const auto label = elide_text(tile.rows[effect].effect_label.c_str(), text_width);
-                const auto alignment = align_row(start.y, tile.rows[effect].effect_height,
-                                                 appearance.space(5), text_ink(label.c_str()));
+                const auto elided =
+                    elide_rich_text(tile.rows[effect].effect_label.view(), text_width);
+                const auto alignment =
+                    align_row(start.y, tile.rows[effect].effect_height, appearance.space(5),
+                              text_ink(elided.displayed.c_str()));
                 appearance.effect_icon(rt.presentation(), effects.rows[effect].effect,
                                        {start.x, alignment.icon_y}, appearance.space(5), locked);
-                draw->AddText(nullptr, 0, {clip.x, alignment.text_y},
-                              ImGui::GetColorU32(effect_changed ? amber : ivory), label.c_str(),
-                              nullptr, 0, &clip);
-                if (label != tile.rows[effect].effect_label && ImGui::IsItemHovered() &&
+                draw_rich_text_elided({clip.x, alignment.text_y},
+                                      tile.rows[effect].effect_label.view(), elided,
+                                      effect_changed ? amber : ivory, &clip, !effect_changed);
+                if (elided.elided && ImGui::IsItemHovered() &&
                     ImGui::IsMouseHoveringRect({clip.x, clip.y}, {clip.z, clip.w}))
-                    effect_tooltip(appearance, tile.rows[effect].effect_label);
+                    effect_tooltip(appearance, tile.rows[effect].effect_label.view(), ivory);
                 y += tile.rows[effect].effect_height;
-                if (!tile.rows[effect].curse_label.empty()) {
+                if (!tile.rows[effect].curse_label.plain.empty()) {
                     const bool curse_changed =
                         rt.editing_supported() && !locked && rt.drafts[i] &&
                         effects.rows[effect].curse !=
@@ -265,16 +277,17 @@ void relic_tiles(const EditorView &rt, EditorState &state, const Appearance &app
                                        : effects.rows[effect].curse == UINT32_MAX ? muted
                                                                                   : ice;
                     const ImVec4 curse_clip{clip.x, y, clip.z, y + tile.rows[effect].curse_height};
-                    const auto curse_label =
-                        elide_text(tile.rows[effect].curse_label.c_str(), text_width);
-                    const auto curse_ink = text_ink(curse_label.c_str());
-                    draw->AddText(nullptr, 0, {clip.x, std::round(y - curse_ink.x)},
-                                  ImGui::GetColorU32(color), curse_label.c_str(), nullptr, 0,
-                                  &curse_clip);
-                    if (curse_label != tile.rows[effect].curse_label && ImGui::IsItemHovered() &&
+                    const auto curse_elided =
+                        elide_rich_text(tile.rows[effect].curse_label.view(), text_width);
+                    const auto curse_ink = text_ink(curse_elided.displayed.c_str());
+                    draw_rich_text_elided({clip.x, std::round(y - curse_ink.x)},
+                                          tile.rows[effect].curse_label.view(), curse_elided, color,
+                                          &curse_clip, !curse_changed);
+                    if (curse_elided.elided && ImGui::IsItemHovered() &&
                         ImGui::IsMouseHoveringRect({curse_clip.x, curse_clip.y},
                                                    {curse_clip.z, curse_clip.w}))
-                        effect_tooltip(appearance, tile.rows[effect].curse_label);
+                        effect_tooltip(appearance, tile.rows[effect].curse_label.view(),
+                                       effects.rows[effect].curse == UINT32_MAX ? muted : ice);
                     y += tile.rows[effect].curse_height;
                 }
                 y += appearance.space(2);
@@ -303,8 +316,8 @@ void effect_field(const EditorView &rt, EditorState &state, const Appearance &ap
     ImGui::BeginDisabled(!state.invalid && index.row >= static_cast<std::size_t>(count));
     const auto describe = [&](auto id) {
         return index.field == EffectField::Curse && id == UINT32_MAX
-                   ? std::string("No curse")
-                   : rt.presentation().describe(id);
+                   ? RichText{"No curse", {}}
+                   : rt.presentation().describe_rich(id);
     };
     const auto label = describe(effect_at(draft.effects, index));
     const auto position = ImGui::GetCursorScreenPos();
@@ -315,32 +328,31 @@ void effect_field(const EditorView &rt, EditorState &state, const Appearance &ap
                            position.x + width - appearance.space(2) - badge_width,
                            position.y + appearance.space(9)};
     const float text_width = std::max(0.f, text_clip.z - text_clip.x);
-    const auto displayed = elide_text(label.c_str(), text_width);
+    const auto elided = elide_rich_text(label.view(), text_width);
     const float height = appearance.space(9);
     const auto alignment =
-        align_row(position.y, height, appearance.space(5), text_ink(displayed.c_str()));
+        align_row(position.y, height, appearance.space(5), text_ink(elided.displayed.c_str()));
     if (selection_card("##effect", state.selected_effect == index, {width, height})) {
         state.selected_effect = index;
         state.status = {};
     }
-    auto *draw = ImGui::GetWindowDrawList();
     appearance.effect_icon(rt.presentation(), effect_at(draft.effects, index),
                            {position.x + appearance.space(2), alignment.icon_y},
                            appearance.space(5));
+    const auto default_color = index.field == EffectField::Effect              ? ivory
+                               : effect_at(draft.effects, index) == UINT32_MAX ? muted
+                                                                               : ice;
     if (text_width > 0)
-        draw->AddText(nullptr, 0, {text_clip.x, alignment.text_y},
-                      ImGui::GetColorU32(index.field == EffectField::Effect              ? ivory
-                                         : effect_at(draft.effects, index) == UINT32_MAX ? muted
-                                                                                         : ice),
-                      displayed.c_str(), nullptr, 0, &text_clip);
+        draw_rich_text_elided({text_clip.x, alignment.text_y}, label.view(), elided, default_color,
+                              &text_clip);
     if (changed) {
         if (appearance.trailing_badge("Changed", {position.x, position.y, width, height}, amber))
             change_tooltip(rt, appearance, draft, index);
-    } else if (displayed != label && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) &&
+    } else if (elided.elided && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) &&
                ImGui::IsMouseHoveringRect(
                    {text_clip.x, position.y},
                    {position.x + width - appearance.space(2), position.y + height}))
-        effect_tooltip(appearance, label);
+        effect_tooltip(appearance, label.view(), default_color);
     ImGui::EndDisabled();
     ImGui::PopID();
     ImGui::PopID();
@@ -400,8 +412,9 @@ EffectRowTextLayout layout_effect_row(const std::string &description, float wrap
 void effect_browser(const EditorView &rt, std::optional<EditorAction> &action, EditorState &state,
                     const Appearance &appearance, const Draft &draft) {
     const auto index = state.selected_effect;
-    const auto choices = state.choice_cache.get({rt.rules, rt.resources, draft.original.item_id,
-                                                 draft.effects, index, rt.context, state.invalid});
+    const auto choices =
+        state.choice_cache.get({rt.rules, rt.resources, draft.original.item_id, draft.effects,
+                                index, rt.context, state.invalid, rt.fmg_colors});
     const bool curses = choices->curses;
     const bool deep = choices->deep;
     vertical_gap(appearance.space(2));
@@ -531,15 +544,13 @@ void effect_browser(const EditorView &rt, std::optional<EditorAction> &action, E
             const ImVec4 text_clip{row.x + appearance.space(8), row.y,
                                    row.x + row_width - tag_width, row.y + row_height};
             if (text_width > 0) {
-                auto *draw = ImGui::GetWindowDrawList();
-                draw->AddText(nullptr, 0, {text_clip.x, alignment.text_y},
-                              ImGui::GetColorU32(ivory), choice.description.c_str(), nullptr,
-                              text_width, &text_clip);
-                draw->AddText(nullptr, 0,
-                              {text_clip.x + text_layout.id_offset.x,
-                               alignment.text_y + text_layout.id_offset.y},
-                              ImGui::GetColorU32(muted), id_text, id_text + id_len, 0.f,
-                              &text_clip);
+                draw_rich_text_wrapped({text_clip.x, alignment.text_y}, text_width,
+                                       {choice.description, choice.spans}, ivory, &text_clip);
+                ImGui::GetWindowDrawList()->AddText(nullptr, 0,
+                                                    {text_clip.x + text_layout.id_offset.x,
+                                                     alignment.text_y + text_layout.id_offset.y},
+                                                    ImGui::GetColorU32(muted), id_text,
+                                                    id_text + id_len, 0.f, &text_clip);
             }
             bool tag_hovered = false;
             if (!choice.tag.empty()) {
@@ -693,10 +704,39 @@ void draft_footer(const EditorView &rt, std::optional<EditorAction> &action, Edi
                                                                   : NoticeAction::None;
         warning.slot = review.blocked->slot;
         message = &warning;
+    } else if (state.status.text.empty() && equipped && state.selected < equipped->slots.size() &&
+               equipped->slots[state.selected] && rt.drafts[state.selected]) {
+        const auto &relic = *equipped->slots[state.selected];
+        const auto &draft = *rt.drafts[state.selected];
+        const bool locked = relic_lock_reason(rt.items().find(relic.item_id)) != nullptr;
+        if (!locked && draft.original == relic && changed_effect_count(draft) == 0) {
+            const auto validation = rt.validate(relic.item_id, draft.effects);
+            if (const auto *impossible = std::get_if<Impossible>(&validation)) {
+                warning = ui::feedback("Invalid combination",
+                                       "Slot " + std::to_string(state.selected + 1) + ": " +
+                                           impossible->reason,
+                                       NoticeKind::Error);
+                warning.dismissible = false;
+                message = &warning;
+            } else if (const auto *obtainable = std::get_if<Obtainable>(&validation);
+                       obtainable && obtainable->effects != draft.effects) {
+                warning = ui::feedback("Unsorted effects",
+                                       "Slot " + std::to_string(state.selected + 1) +
+                                           ": Effects are stored out of canonical order.",
+                                       NoticeKind::Warning);
+                warning.dismissible = false;
+                warning.action = NoticeAction::SortSlot;
+                warning.slot = state.selected;
+                message = &warning;
+            }
+        }
     }
     const auto selected_action =
         notification(*message, appearance, {footer_position.x, footer_position.y, footer_width, 0});
-    if (selected_action != NoticeAction::None) {
+    if (selected_action == NoticeAction::SortSlot) {
+        action = SortSlot{message->slot};
+        state.status = {};
+    } else if (selected_action != NoticeAction::None) {
         state.selected = message->slot;
         state.selected_effect = {};
         state.effect_filter.Clear();

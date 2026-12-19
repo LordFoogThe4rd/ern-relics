@@ -30,6 +30,8 @@ add_core_check(active_regulation data/regulation_tests.cpp "core;data;rules" ern
 add_core_check(preset_store data/preset_store_tests.cpp "core;data;presets" ern_game_data)
 add_core_check(rotating_file data/rotating_file_tests.cpp "core;data" ern_game_data)
 add_core_check(edit_journal data/edit_journal_tests.cpp "core;data" ern_game_data)
+add_core_check(overlay_config data/overlay_config_tests.cpp "core;data" ern_game_data)
+add_core_check(rich_text data/rich_text_tests.cpp "core;data" ern_game_data)
 
 # Application checks.
 add_core_check(event_log app/event_log_tests.cpp "app;data" ern_application)

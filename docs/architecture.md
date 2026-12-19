@@ -22,7 +22,7 @@ flowchart LR
 
 | Code | Responsibility |
 |---|---|
-| [src/relics](../src/relics) | Relic types, roll rules, validation, drafts, and preset templates |
+| [src/relics](../src/relics) | Relic types, roll rules, validation, drafts, preset templates, and share codes |
 | [src/game](../src/game) | Memory layouts, equipment snapshots, location checks, writes, and recovery |
 | [src/data](../src/data) | Game-file decoding, rule fingerprints, display assets, preset files, and journals |
 | [src/app](../src/app) | Application workers, editing sessions, Undo, and preset operations |
@@ -50,8 +50,8 @@ locally. The application handles one command at a time and publishes the result
 in a later view. Rendering does not access game memory or files.
 
 Each action declares in [editor_command.hpp](../src/app/editor_command.hpp) which
-parts of its view must still match when it runs. Refreshing inspection and reloading
-or deleting presets can use any view. Saving a preset and Undo require the same
+parts of its view must still match when it runs. Refreshing inspection and reloading,
+importing, or deleting presets can use any view. Saving a preset and Undo require the same
 character session and equipped relics. Actions that stage or apply edits also
 require the same drafts.
 

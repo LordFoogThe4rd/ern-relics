@@ -10,6 +10,7 @@ class EditorSession {
     void sync(const EquippedRelics &equipped);
     void reload(std::size_t slot, const EquippedRelics &equipped);
     void set_effect(std::size_t slot, EffectPosition effect, std::uint32_t id);
+    void set_effects(std::size_t slot, Effects effects);
     void discard();
     DraftReview review(const EquippedRelics *equipped, const RelicValidator &rules,
                        const RuleContext &context, bool invalid = false) const;

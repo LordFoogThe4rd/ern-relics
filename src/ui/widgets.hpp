@@ -1,6 +1,7 @@
 #pragma once
 
 #include <imgui.h>
+#include "data/asset_types.hpp"
 #include "ui/ui_layout.hpp"
 #include <cstdint>
 #include <cmath>
@@ -24,7 +25,7 @@ inline const ImVec4 ivory = rgb(225, 225, 218), muted = rgb(161, 171, 189),
                     removed = rgb(226, 157, 152), added = rgb(163, 216, 186);
 
 enum class NoticeKind { Info, Success, Warning, Error };
-enum class NoticeAction { None, ReviewSlot, ReloadSlot };
+enum class NoticeAction { None, ReviewSlot, ReloadSlot, SortSlot };
 inline const ImVec4 colors[]{rgb(185, 83, 75), rgb(103, 150, 207), rgb(211, 180, 102),
                              rgb(91, 173, 145)};
 
@@ -88,6 +89,19 @@ struct RowAlignment {
 };
 RowAlignment align_row(float top, float height, float icon_size, ImVec2 ink);
 std::string elide_text(const char *text, float width);
+struct ElidedRichText {
+    std::string displayed;
+    std::size_t prefix_length = 0;
+    bool elided = false;
+};
+ElidedRichText elide_rich_text(RichTextView text, float width);
+void draw_rich_text_elided(ImVec2 position, RichTextView text, const ElidedRichText &elided,
+                           ImVec4 default_color, const ImVec4 *clip = nullptr,
+                           bool use_spans = true);
+void draw_rich_text_wrapped(ImVec2 position, float wrap_width, RichTextView text,
+                            ImVec4 default_color, const ImVec4 *clip = nullptr,
+                            bool use_spans = true);
+void rich_tooltip(const Appearance &appearance, RichTextView text, ImVec4 default_color = ivory);
 void notice(const Notice &message);
 void vertical_gap(float height);
 bool button(const char *label, ImVec2 size = {});

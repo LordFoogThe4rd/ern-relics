@@ -62,9 +62,10 @@ void validation() {
     invalid.rows[1].effect = UINT32_MAX;
     require(std::holds_alternative<ern::Impossible>(validate(invalid)),
             "Deep effect count was allowed to change");
-    require(std::holds_alternative<ern::Impossible>(
-                rules.validate(0x80000066, original, ern::DlcState::Unknown)),
-            "A normal relic accepted curses");
+    const auto normal_with_curse = rules.validate(0x80000066, original, ern::DlcState::Unknown);
+    require(std::holds_alternative<ern::Impossible>(normal_with_curse) &&
+                ern::validation_reason(normal_with_curse) == "Normal relics cannot carry curses.",
+            "A normal relic accepted curses or reported the wrong reason");
     require(rules.candidates(deep_id).size() == 7 && rules.candidates(deep_id, true).size() == 3 &&
                 rules.candidates(0x80000066, true).empty(),
             "Positive and curse candidate pools were mixed");

@@ -1,5 +1,6 @@
 #include "app/editor_application.hpp"
 #include "data/system_fonts.hpp"
+#include "relics/effect_encoding.hpp"
 #include <algorithm>
 
 namespace ern {
@@ -161,6 +162,28 @@ EditorOutcome EditorApplication::handle(const ReloadSlot &action) {
     runtime_.editor().reload(action.slot, *equipped());
     return {};
 }
+EditorOutcome EditorApplication::handle(const SortSlot &action) {
+    if (action.slot >= relic_slot_count || !runtime_.editor().drafts()[action.slot])
+        return EditRejected{EditRejectReason::Unreadable, {}};
+    if (!runtime_.editing_supported())
+        return EditRejected{EditRejectReason::RulesUnavailable, runtime_.editing_lock_reason()};
+    const auto &draft = *runtime_.editor().drafts()[action.slot];
+    if (!equipped() || !equipped()->slots[action.slot] ||
+        *equipped()->slots[action.slot] != draft.original)
+        return EditRejected{EditRejectReason::Stale, {}};
+    if (const auto *reason = relic_lock_reason(runtime_.items().find(draft.original.item_id)))
+        return EditRejected{EditRejectReason::Locked, reason};
+    const auto validation = runtime_.validator().validate(draft.original.item_id, draft.effects,
+                                                          runtime_.rule_context());
+    if (const auto *valid = std::get_if<Obtainable>(&validation)) {
+        runtime_.editor().set_effects(action.slot, valid->effects);
+        return {};
+    }
+    return EditRejected{std::holds_alternative<UnknownRules>(validation)
+                            ? EditRejectReason::RulesUnavailable
+                            : EditRejectReason::Invalid,
+                        validation_reason(validation)};
+}
 EditorOutcome EditorApplication::handle(const DiscardDrafts &) {
     runtime_.editor().discard();
     if (const auto *current = equipped())
@@ -198,6 +221,29 @@ EditorOutcome EditorApplication::handle(const SavePreset &action) {
         return EditRejected{EditRejectReason::Locked,
                             "No obtainable relics are equipped. Nothing was saved."};
     if (const auto error = store_.save(action.name, preset, action.mode)) {
+        if (*error == PresetStoreError::AlreadyExists)
+            reload_presets();
+        return *error;
+    }
+    reload_presets();
+    return SavedPresetResult{action.name, count};
+}
+EditorOutcome EditorApplication::handle(const ImportPreset &action) {
+    Preset normalized{};
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < action.preset.slots.size(); ++i) {
+        if (!action.preset.slots[i])
+            continue;
+        const auto fields = encode_effects(*action.preset.slots[i]);
+        if (std::any_of(fields.begin(), fields.end(), [](auto id) { return id != UINT32_MAX; })) {
+            normalized.slots[i] = *action.preset.slots[i];
+            ++count;
+        }
+    }
+    if (!count)
+        return EditRejected{EditRejectReason::Invalid,
+                            "This preset contains no relic templates. Nothing was saved."};
+    if (const auto error = store_.save(action.name, normalized, action.mode)) {
         if (*error == PresetStoreError::AlreadyExists)
             reload_presets();
         return *error;
@@ -245,6 +291,7 @@ std::shared_ptr<EditorView> EditorApplication::snapshot() {
     next->journal_path = runtime_.journal_path();
     next->hotkey = runtime_.hotkey();
     next->open_on_start = runtime_.open_on_start();
+    next->fmg_colors = runtime_.fmg_colors();
     next->can_undo = runtime_.can_undo();
     next->presets = presets_;
     next->preset_error = preset_error_;

@@ -25,14 +25,26 @@ int main() {
         state.begin_replacement(other);
         state.end_replacement();
         test::require(state.can_render(first), "Unrelated creation discarded the active binding");
+        test::require(!state.begin_resize(second) && !state.can_render(first),
+                      "Unrelated resize released resources or allowed reentrant rendering");
+        state.end_resize();
+        test::require(state.can_render(first), "Unrelated resize discarded the active binding");
+        test::require(state.begin_resize(first), "Active resize did not match the active chain");
         state.release_active();
-        test::require(state.activate(second, window) && state.can_render(second),
+        test::require(!state.begin_resize(first) && !state.activate(first, window),
+                      "Nested resize allowed rendering before completion");
+        state.end_resize();
+        test::require(state.phase() == Phase::Replacing, "Nested resize resumed rendering early");
+        state.end_resize();
+        test::require(state.phase() == Phase::Waiting && state.activate(second, window) &&
+                          state.can_render(second),
                       "Resize did not permit resource reconstruction");
         state.begin_replacement(window);
         state.fail();
         state.end_replacement();
         test::require(state.phase() == Phase::Failed && !state.can_render(second) &&
-                          !state.activate(first, window) && !state.begin_replacement(window),
+                          !state.activate(first, window) && !state.begin_replacement(window) &&
+                          !state.begin_resize(second),
                       "GPU failure was not terminal");
     });
 }

@@ -351,6 +351,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int show) {
             graphics.render();
             ++frames;
             if (self_test) {
+                const auto run_off_thread = [&](auto operation) {
+                    auto task = std::async(std::launch::async, operation);
+                    while (task.wait_for(std::chrono::milliseconds(0)) !=
+                           std::future_status::ready) {
+                        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                            TranslateMessage(&message);
+                            DispatchMessageW(&message);
+                        }
+                        Sleep(1);
+                    }
+                    task.get();
+                };
                 ern::OverlayStats stats{};
                 stats_fn(&stats);
                 if (frames == 20) {
@@ -366,7 +378,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int show) {
                 }
                 if (frames == 40) {
                     reopened = stats.visible;
-                    graphics.resize(960, 640);
+                    run_off_thread([&] { graphics.resize(960, 640); });
                 }
                 if (frames == 46) {
                     before_failed_replacement = stats.frames;
@@ -376,17 +388,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int show) {
                     throw std::runtime_error("Overlay stopped after a rejected replacement");
                 if (frames == 55) {
                     before_recreate = stats.frames;
-                    auto recreation =
-                        std::async(std::launch::async, [&] { graphics.recreate(window); });
-                    while (recreation.wait_for(std::chrono::milliseconds(0)) !=
-                           std::future_status::ready) {
-                        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-                            TranslateMessage(&message);
-                            DispatchMessageW(&message);
-                        }
-                        Sleep(1);
-                    }
-                    recreation.get();
+                    run_off_thread([&] { graphics.recreate(window); });
                 }
                 if (frames == 60 && stats.frames < before_recreate + 5)
                     throw std::runtime_error(

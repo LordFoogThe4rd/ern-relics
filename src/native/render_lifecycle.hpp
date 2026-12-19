@@ -45,15 +45,11 @@ class RenderLifecycle {
     }
     // The caller releases GPU resources before clearing a matching active binding.
     bool begin_replacement(WindowId window) {
-        if (phase() == Phase::Failed)
-            return false;
-        if (auto *state = std::get_if<Replacing>(&state_)) {
-            ++state->depth;
-            return state->binding && state->binding->window == window;
-        }
-        const auto binding = active();
-        state_ = Replacing{binding, 1};
-        return binding && binding->window == window;
+        return begin_transition(
+            [window](const Active &binding) { return binding.window == window; });
+    }
+    bool begin_resize(SwapChainId chain) {
+        return begin_transition([chain](const Active &binding) { return binding.chain == chain; });
     }
     void release_active() {
         if (auto *state = std::get_if<Replacing>(&state_))
@@ -70,9 +66,21 @@ class RenderLifecycle {
         else
             state_ = Waiting{};
     }
+    void end_resize() { end_replacement(); }
     void fail() { state_ = Failed{}; }
 
   private:
+    template <typename Match> bool begin_transition(Match match) {
+        if (phase() == Phase::Failed)
+            return false;
+        if (auto *state = std::get_if<Replacing>(&state_)) {
+            ++state->depth;
+            return state->binding && match(*state->binding);
+        }
+        const auto binding = active();
+        state_ = Replacing{binding, 1};
+        return binding && match(*binding);
+    }
     struct Waiting {
         static constexpr auto phase = Phase::Waiting;
     };

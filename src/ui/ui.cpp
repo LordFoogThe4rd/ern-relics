@@ -25,6 +25,7 @@ void EditorUi::consume(const EditorView &view) {
     completed_ = view.completion->operation.value;
     const auto &action = view.completion->action;
     const bool preset_action = std::holds_alternative<SavePreset>(action) ||
+                               std::holds_alternative<ImportPreset>(action) ||
                                std::holds_alternative<DeletePreset>(action) ||
                                std::holds_alternative<ReloadPresets>(action) ||
                                std::holds_alternative<LoadPreset>(action);
@@ -99,13 +100,15 @@ void EditorUi::consume(const EditorView &view) {
                                        ui::NoticeKind::Info);
               },
               [&](const SavedPresetResult &result) {
+                  const bool imported = std::holds_alternative<ImportPreset>(action);
                   browser_.selected = result.name;
-                  browser_.feedback =
-                      ui::feedback("Preset saved",
-                                   "Saved " + std::to_string(result.count) +
-                                       (result.count == 1 ? " equipped relic template."
-                                                          : " equipped relic templates."),
-                                   ui::NoticeKind::Success);
+                  browser_.feedback = ui::feedback(
+                      imported ? "Preset imported" : "Preset saved",
+                      "Saved " + std::to_string(result.count) +
+                          (imported ? (result.count == 1 ? " relic template." : " relic templates.")
+                                    : (result.count == 1 ? " equipped relic template."
+                                                         : " equipped relic templates.")),
+                      ui::NoticeKind::Success);
               },
               [&](const DeletedPresetResult &) {
                   browser_.feedback = ui::feedback("Preset deleted", "The preset was removed.",

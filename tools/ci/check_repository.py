@@ -34,7 +34,7 @@ def check_repository(repository):
     expect('Dependabot security updates', api('/automated-security-fixes')['enabled'])
 
     protection = api('/branches/main/protection')
-    expect('protect administrators', protection['enforce_admins']['enabled'])
+    expect('protect administrators', protection['enforce_admins']['enabled'], False)
     expect('force pushes', protection['allow_force_pushes']['enabled'], False)
     expect('branch deletion', protection['allow_deletions']['enabled'], False)
     expect('resolved conversations', protection['required_conversation_resolution']['enabled'])

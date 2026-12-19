@@ -21,6 +21,10 @@ void EditorSession::set_effect(std::size_t slot, EffectPosition effect, std::uin
     effect_at(drafts_[slot]->effects, effect) = id;
 }
 
+void EditorSession::set_effects(std::size_t slot, Effects effects) {
+    drafts_[slot]->effects = effects;
+}
+
 void EditorSession::discard() {
     for (auto &draft : drafts_)
         if (draft)

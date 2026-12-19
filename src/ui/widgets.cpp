@@ -119,20 +119,24 @@ void Appearance::effect_line(const CatalogPresentation &catalog, std::uint32_t i
                              bool wrap) const {
     const auto position = ImGui::GetCursorScreenPos();
     const float size = space(5);
-    const auto full_label = catalog.describe(id);
+    const auto full_label = catalog.describe_rich(id);
     const float text_width = std::max(0.f, ImGui::GetContentRegionAvail().x - space(7));
-    const auto label = wrap ? full_label : elide_text(full_label.c_str(), text_width);
-    const auto ink = text_ink(label.c_str(), nullptr, 0, wrap ? text_width : 0);
+    const auto elided = wrap ? ElidedRichText{full_label.plain, full_label.plain.size(), false}
+                             : elide_rich_text(full_label.view(), text_width);
+    const auto ink = text_ink(elided.displayed.c_str(), nullptr, 0, wrap ? text_width : 0);
     const float text_height = ink.y - ink.x;
     const float row_height = std::max(size, text_height);
     const auto alignment = align_row(position.y, row_height, size, ink);
     effect_icon(catalog, id, {position.x, alignment.icon_y}, size);
-    ImGui::GetWindowDrawList()->AddText(nullptr, 0, {position.x + space(7), alignment.text_y},
-                                        ImGui::GetColorU32(ivory), label.c_str(), nullptr,
-                                        wrap ? text_width : 0);
+    if (wrap)
+        draw_rich_text_wrapped({position.x + space(7), alignment.text_y}, text_width,
+                               full_label.view(), ivory);
+    else
+        draw_rich_text_elided({position.x + space(7), alignment.text_y}, full_label.view(), elided,
+                              ivory);
     ImGui::Dummy({ImGui::GetContentRegionAvail().x, std::ceil(row_height)});
-    if (label != full_label && ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", full_label.c_str());
+    if (elided.elided && ImGui::IsItemHovered())
+        rich_tooltip(*this, full_label.view(), ivory);
 }
 
 void Appearance::effect_pair(const CatalogPresentation &catalog, std::uint32_t effect,
@@ -143,20 +147,26 @@ void Appearance::effect_pair(const CatalogPresentation &catalog, std::uint32_t e
         vertical_gap(0);
         const auto position = ImGui::GetCursorScreenPos();
         const float width = std::max(0.f, ImGui::GetContentRegionAvail().x - space(7));
-        const auto text = curse == UINT32_MAX ? std::string("No curse") : catalog.describe(curse);
-        const auto label = wrap ? text : elide_text(text.c_str(), width);
-        const auto ink = text_ink(label.c_str(), nullptr, 0, wrap ? width : 0);
+        const auto text =
+            curse == UINT32_MAX ? RichText{"No curse", {}} : catalog.describe_rich(curse);
+        const auto default_color = curse == UINT32_MAX ? muted : ice;
+        const auto elided = wrap ? ElidedRichText{text.plain, text.plain.size(), false}
+                                 : elide_rich_text(text.view(), width);
+        const auto ink = text_ink(elided.displayed.c_str(), nullptr, 0, wrap ? width : 0);
         const float height = std::ceil(std::max({space(4), ImGui::GetFontSize(), ink.y - ink.x}));
         const ImVec4 clip{position.x + space(7), position.y, position.x + space(7) + width,
                           position.y + height};
-        if (width > 0)
-            ImGui::GetWindowDrawList()->AddText(
-                nullptr, 0, {clip.x, std::round(position.y - ink.x)},
-                ImGui::GetColorU32(curse == UINT32_MAX ? muted : ice), label.c_str(), nullptr,
-                wrap ? width : 0, &clip);
+        if (width > 0) {
+            if (wrap)
+                draw_rich_text_wrapped({clip.x, std::round(position.y - ink.x)}, width, text.view(),
+                                       default_color, &clip);
+            else
+                draw_rich_text_elided({clip.x, std::round(position.y - ink.x)}, text.view(), elided,
+                                      default_color, &clip);
+        }
         ImGui::Dummy({ImGui::GetContentRegionAvail().x, height});
-        if (label != text && ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", text.c_str());
+        if (elided.elided && ImGui::IsItemHovered())
+            rich_tooltip(*this, text.view(), default_color);
     }
     ImGui::EndGroup();
 }
@@ -229,6 +239,134 @@ std::string elide_text(const char *text, float width) {
     const char *end = text;
     font->CalcTextSizeA(size, std::max(0.f, width - dots), 0, text, nullptr, &end);
     return std::string(text, end) + "...";
+}
+
+namespace {
+ImVec4 span_color(std::optional<TextColor> color, ImVec4 fallback) {
+    return color ? ImVec4{color->r / 255.f, color->g / 255.f, color->b / 255.f, color->a / 255.f}
+                 : fallback;
+}
+
+float draw_rich_range(ImDrawList *draw, ImFont *font, float size, ImVec2 position,
+                      RichTextView text, std::size_t range_begin, std::size_t range_end,
+                      ImVec4 default_color, const ImVec4 *clip, ImVec4 *last_color = nullptr) {
+    const char *const base = text.plain.data();
+    float x = position.x;
+    std::size_t cursor = range_begin;
+    const auto emit = [&](std::size_t from, std::size_t to, ImVec4 color) {
+        if (to <= from)
+            return;
+        draw->AddText(font, size, {x, position.y}, ImGui::GetColorU32(color), base + from,
+                      base + to, 0, clip);
+        x += font->CalcTextSizeA(size, FLT_MAX, 0, base + from, base + to).x;
+        if (last_color)
+            *last_color = color;
+    };
+    for (const auto &span : text.spans) {
+        if (span.start >= range_end)
+            break;
+        const std::size_t span_end = std::min(span.start + span.length, range_end);
+        if (span_end <= cursor)
+            continue;
+        if (span.start > cursor)
+            emit(cursor, std::min(span.start, range_end), default_color);
+        const std::size_t from = std::max(cursor, span.start);
+        emit(from, span_end, span_color(span.color, default_color));
+        cursor = span_end;
+    }
+    if (cursor < range_end)
+        emit(cursor, range_end, default_color);
+    return x;
+}
+} // namespace
+
+ElidedRichText elide_rich_text(RichTextView text, float width) {
+    auto *font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    const char *const begin = text.plain.data();
+    const char *const end = begin + text.plain.size();
+    if (font->CalcTextSizeA(size, FLT_MAX, 0, begin, end).x <= width)
+        return {std::string(text.plain), text.plain.size(), false};
+    const float dots = font->CalcTextSizeA(size, FLT_MAX, 0, "...").x;
+    const char *fit = begin;
+    font->CalcTextSizeA(size, std::max(0.f, width - dots), 0, begin, end, &fit);
+    const auto prefix = static_cast<std::size_t>(fit - begin);
+    return {std::string(begin, prefix) + "...", prefix, true};
+}
+
+void draw_rich_text_elided(ImVec2 position, RichTextView text, const ElidedRichText &elided,
+                           ImVec4 default_color, const ImVec4 *clip, bool use_spans) {
+    auto *draw = ImGui::GetWindowDrawList();
+    if (!use_spans || text.spans.empty()) {
+        draw->AddText(nullptr, 0, position, ImGui::GetColorU32(default_color),
+                      elided.displayed.c_str(), nullptr, 0, clip);
+        return;
+    }
+    auto *font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    ImVec4 trailing = default_color;
+    const float x = draw_rich_range(draw, font, size, position, text, 0,
+                                    std::min(elided.prefix_length, text.plain.size()),
+                                    default_color, clip, &trailing);
+    if (elided.elided)
+        draw->AddText(font, size, {x, position.y}, ImGui::GetColorU32(trailing), "...", nullptr, 0,
+                      clip);
+}
+
+void draw_rich_text_wrapped(ImVec2 position, float wrap_width, RichTextView text,
+                            ImVec4 default_color, const ImVec4 *clip, bool use_spans) {
+    auto *draw = ImGui::GetWindowDrawList();
+    if (!use_spans || text.spans.empty()) {
+        draw->AddText(nullptr, 0, position, ImGui::GetColorU32(default_color), text.plain.data(),
+                      text.plain.data() + text.plain.size(), wrap_width, clip);
+        return;
+    }
+    auto *font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    const char *const base = text.plain.data();
+    const char *const end = base + text.plain.size();
+    float y = position.y;
+    for (const char *line = base; line < end;) {
+        const auto *paragraph = std::find(line, end, '\n');
+        const char *next = wrap_width > 0
+                               ? font->CalcWordWrapPosition(size, line, paragraph, wrap_width)
+                               : paragraph;
+        if (next == line && line != paragraph) {
+            unsigned int character = 0;
+            next += ImTextCharFromUtf8(&character, line, paragraph);
+        }
+        draw_rich_range(draw, font, size, {position.x, y}, text,
+                        static_cast<std::size_t>(line - base),
+                        static_cast<std::size_t>(next - base), default_color, clip);
+        y += size;
+        line = next == paragraph && paragraph < end ? paragraph + 1 : next;
+        while (line < end && (*line == ' ' || *line == '\t'))
+            ++line;
+    }
+}
+
+void rich_tooltip(const Appearance &appearance, RichTextView text, ImVec4 default_color) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {appearance.space(2), appearance.space(2)});
+    ImGui::PushFont(ImGui::GetIO().FontDefault);
+    ImGui::BeginTooltip();
+    const float wrap_width =
+        std::min(ImGui::GetFontSize() * 28, ImGui::GetIO().DisplaySize.x * .4f);
+    if (text.spans.empty()) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap_width);
+        ImGui::TextUnformatted(text.plain.data(), text.plain.data() + text.plain.size());
+        ImGui::PopTextWrapPos();
+    } else {
+        const auto pos = ImGui::GetCursorScreenPos();
+        const auto size = ImGui::CalcTextSize(
+            text.plain.data(), text.plain.data() + text.plain.size(), false, wrap_width);
+        draw_rich_text_wrapped(pos, wrap_width, text, default_color);
+        ImGui::Dummy(size);
+        if (ImGui::GetCurrentContext()->LogEnabled)
+            ImGui::LogRenderedText(&pos, text.plain.data(), text.plain.data() + text.plain.size());
+    }
+    ImGui::EndTooltip();
+    ImGui::PopFont();
+    ImGui::PopStyleVar();
 }
 
 void heading(const char *text, ImFont *font, float row_height) {
@@ -394,9 +532,11 @@ NoticeAction notification(Notice &message, const Appearance &appearance, UiRect 
                              std::round((height - button_height) / 2)});
     if (action_width) {
         const auto label =
-            std::string(message.action == NoticeAction::ReloadSlot ? "Reload slot "
-                                                                   : "Review slot ") +
-            std::to_string(message.slot + 1);
+            message.action == NoticeAction::SortSlot
+                ? std::string("Sort effects")
+                : std::string(message.action == NoticeAction::ReloadSlot ? "Reload slot "
+                                                                         : "Review slot ") +
+                      std::to_string(message.slot + 1);
         if (button(label.c_str(), {action_width, button_height}))
             result = message.action;
         if (dismiss_width)

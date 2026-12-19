@@ -5,6 +5,7 @@
 #include "native/native_relic_equip.hpp"
 #include "app/process_guard.hpp"
 #include "data/game_assets.hpp"
+#include "data/overlay_config.hpp"
 #include "game/pattern.hpp"
 #include <algorithm>
 #include <charconv>
@@ -37,16 +38,19 @@ std::string file_version(const std::filesystem::path &path) {
            std::to_string(LOWORD(info->dwFileVersionLS));
 }
 
-std::optional<std::uint32_t> ini_number(const wchar_t *section, const wchar_t *key,
-                                        const std::filesystem::path &path) {
+std::string ini_string(const wchar_t *section, const wchar_t *key,
+                       const std::filesystem::path &path) {
     wchar_t buffer[64]{};
     GetPrivateProfileStringW(section, key, L"", buffer, 64, path.c_str());
     std::string text;
-    for (const auto ch : std::wstring_view(buffer)) {
-        if (ch > 127)
-            return std::nullopt;
-        text.push_back(static_cast<char>(ch));
-    }
+    for (const auto ch : std::wstring_view(buffer))
+        text.push_back(ch > 127 ? '?' : static_cast<char>(ch));
+    return text;
+}
+
+std::optional<std::uint32_t> ini_number(const wchar_t *section, const wchar_t *key,
+                                        const std::filesystem::path &path) {
+    const auto text = ini_string(section, key, path);
     auto view = std::string_view(text);
     const int base = view.starts_with("0x") || view.starts_with("0X") ? 16 : 10;
     if (base == 16)
@@ -216,12 +220,34 @@ bool bootstrap_application(HMODULE module) {
             environment.directory,
             "EAC is running, or process enumeration failed. Initialization stopped.");
     const auto ini = environment.directory / "ern-relics.ini";
-    if (const auto key = ini_number(L"overlay", L"hotkey", ini);
-        key && *key >= VK_F1 && *key <= VK_F24)
-        environment.hotkey = static_cast<int>(*key);
-    wchar_t open[16]{};
-    GetPrivateProfileStringW(L"overlay", L"open_on_start", L"false", open, 16, ini.c_str());
-    environment.open_on_start = host || _wcsicmp(open, L"false") != 0;
+    std::vector<std::string> config_warnings;
+    if (const auto raw = ini_string(L"overlay", L"hotkey", ini); !raw.empty()) {
+        if (const auto key = parse_hotkey(raw))
+            environment.hotkey = *key;
+        else if (const auto code = ini_number(L"overlay", L"hotkey", ini);
+                 code && *code >= VK_F1 && *code <= VK_F24)
+            environment.hotkey = static_cast<int>(*code);
+        else
+            config_warnings.push_back("Invalid overlay.hotkey '" + raw +
+                                      "' in ern-relics.ini; expected F1-F24. Using F8.");
+    }
+    if (const auto raw = ini_string(L"overlay", L"open_on_start", ini); !raw.empty()) {
+        if (const auto value = parse_ini_bool(raw))
+            environment.open_on_start = host || *value;
+        else {
+            environment.open_on_start = host;
+            config_warnings.push_back("Invalid overlay.open_on_start '" + raw +
+                                      "' in ern-relics.ini; expected true or false. Using false.");
+        }
+    } else
+        environment.open_on_start = host;
+    if (const auto raw = ini_string(L"overlay", L"fmg_colors", ini); !raw.empty()) {
+        if (const auto value = parse_ini_bool(raw))
+            environment.fmg_colors = *value;
+        else
+            config_warnings.push_back("Invalid overlay.fmg_colors '" + raw +
+                                      "' in ern-relics.ini; expected true or false. Using true.");
+    }
     if (const auto offset = ini_number(L"reader", L"equipped_offset", ini);
         offset && *offset >= 0x100 && *offset <= 0x2000 && *offset % 4 == 0)
         environment.equipped_offset = *offset;
@@ -280,6 +306,8 @@ bool bootstrap_application(HMODULE module) {
     const bool native_refresh = !host && environment.layout_verified;
     const auto refresh_error = environment.edit_lock;
     application().initialize(std::move(environment));
+    for (const auto &warning : config_warnings)
+        application().log(warning);
     if (native_refresh)
         application().log(
             refresh_error.empty()

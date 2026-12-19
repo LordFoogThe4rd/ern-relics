@@ -9,7 +9,7 @@ Open the overlay at Roundtable Hold, review your changes, and apply them togethe
 [*]Edit normal relic effects and Deep Relic effects with paired curses.
 [*]Search effects and check combinations against the active roll rules.
 [*]Stage changes across slots, apply a batch, and undo the last applied batch.
-[*]Save equipped effects as presets and preview compatibility before loading them.
+[*]Save equipped effects as presets, share them as compact codes, and preview compatibility before loading them.
 [/list]
 
 Effect choices follow the roll rules in your active Mod Engine 3 profile.
@@ -45,12 +45,16 @@ Drafts remain as you switch slots. Discard changes clears unapplied drafts.
 Undo restores the last applied batch in the current character session.
 Returning to the title screen or changing character clears drafts and Undo.
 If Apply or Undo stops partway, completed changes remain and the overlay reports
-the failure.
+the failure. Equipped rolled relics with illegal combinations or out-of-order
+effects are marked Invalid or Unsorted; use Sort effects on an unsorted relic to
+stage the canonical order.
 
 In Presets, enter a name and click Save preset to capture equipped effects.
-Select a preset to preview compatibility, then click Load into drafts. Review
-those drafts before applying. Unapplied drafts and locked or invalid relics are
-omitted when saving a preset.
+Select a preset to preview compatibility, click Copy code to copy a shareable
+ERN1- code, or click Load into drafts and review those drafts before applying.
+Click Import code to paste a shared code (or preset JSON), preview its slots,
+and either save it or load it straight into drafts. Unapplied drafts and locked
+or invalid relics are omitted when saving a preset.
 
 [b]Limits[/b]
 
@@ -64,10 +68,10 @@ Restart the game after changing regulation.bin.
 
 [b]Configuration[/b]
 
-Edit ern-relics.ini beside the installed DLL to change the hotkey or initial
-visibility. Hotkeys support F1 through F24 as Windows virtual-key codes, such as
-0x77 for F8 or 0x78 for F9. Restart the game after changing the configuration.
-Keep the default reader settings for supported editing.
+Edit ern-relics.ini beside the installed DLL to change the hotkey, initial
+visibility, or modded FMG color rendering. Hotkeys support F1 through F24, such
+as F8 or F9. Restart the game after changing the configuration. Keep the default
+reader settings for supported editing.
 
 [b]Troubleshooting[/b]
 
@@ -89,10 +93,11 @@ redistributing the mod. Third-party components retain their own license terms.
 Game imagery in screenshots retains its owners' rights and is not covered by the
 project's MIT license. See [url=https://github.com/demondobf/ern-relics/blob/main/docs/screenshots/README.md]screenshot sources and usage terms[/url].
 
-Runtime dependencies include Dear ImGui, ProggyClean, stb, MinHook with HDE,
-Zstandard, and bcdec. Research credits include Doublemoses, yk23311, sganggs,
-Smithbox and SoulsFormats contributors, and RConnectMod. Full source links,
-pinned revisions, attributions, and required notices are in ThirdPartyNotices.txt.
+Runtime dependencies include Dear ImGui, ProggyClean, ProggyForever, stb,
+MinHook with HDE, Zstandard, and bcdec. Research credits include Doublemoses,
+yk23311, sganggs, Smithbox and SoulsFormats contributors, and RConnectMod. Full
+source links, pinned revisions, attributions, and required notices are in
+ThirdPartyNotices.txt.
 
 Development used AI coding tools. This page description was drafted with AI.
 

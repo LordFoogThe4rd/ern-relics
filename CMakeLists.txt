@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
-project(ern_relics VERSION 1.0.2 LANGUAGES C CXX) # x-release-please-version
+project(ern_relics VERSION 1.1.0 LANGUAGES C CXX) # x-release-please-version
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "ERN Relics requires 64-bit Windows.")
@@ -94,7 +94,8 @@ add_library(ern_relic_model STATIC
     src/relics/relic_catalog.cpp
     src/relics/relic_validator.cpp
     src/relics/relic_drafts.cpp
-    src/relics/preset.cpp)
+    src/relics/preset.cpp
+    src/relics/preset_code.cpp)
 target_include_directories(ern_relic_model PUBLIC src)
 
 add_library(ern_game_memory STATIC
@@ -109,6 +110,8 @@ add_library(ern_game_data STATIC
     src/data/fingerprint.cpp
     src/data/regulation.cpp
     src/data/game_files.cpp
+    src/data/overlay_config.cpp
+    src/data/rich_text.cpp
     src/data/game_assets.cpp
     src/data/catalog_presentation.cpp
     src/data/preset_store.cpp

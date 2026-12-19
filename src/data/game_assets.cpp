@@ -1,5 +1,6 @@
 #include "data/game_assets.hpp"
 #include "data/game_files.hpp"
+#include "data/rich_text.hpp"
 #include <Windows.h>
 #include <shlwapi.h>
 #include <xmllite.h>
@@ -39,11 +40,7 @@ std::unordered_map<std::int32_t, std::string> messages(View data) {
                 number<std::uint64_t>(data, offsets + 8 * (std::uint64_t(index) + id - first));
             if (!offset)
                 continue;
-            auto text = game::string(data, offset, true);
-            for (auto &ch : text)
-                if (ch == '\n' || ch == '\r' || ch == '\t')
-                    ch = ' ';
-            result[static_cast<std::int32_t>(id)] = std::move(text);
+            result[static_cast<std::int32_t>(id)] = game::string(data, offset, true);
         }
     }
     return result;
@@ -269,10 +266,17 @@ GameAssets read_game_assets(const std::filesystem::path &directory,
             for (const auto &name : names) {
                 try {
                     for (auto &[id, text] : messages(tables.at(name))) {
+                        auto parsed = parse_fmg_text(text);
                         if (name.starts_with("AntiqueName"))
-                            result.item_names[static_cast<std::uint32_t>(id)] = std::move(text);
-                        else
-                            result.effect_names[id] = std::move(text);
+                            result.item_names[static_cast<std::uint32_t>(id)] =
+                                std::move(parsed.plain);
+                        else {
+                            result.effect_names[id] = std::move(parsed.plain);
+                            if (parsed.spans.empty())
+                                result.effect_spans.erase(id);
+                            else
+                                result.effect_spans[id] = std::move(parsed.spans);
+                        }
                     }
                 } catch (const std::exception &error) {
                     result.warnings.push_back("Messages: " + name + ": " + error.what());

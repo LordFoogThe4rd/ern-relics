@@ -26,6 +26,7 @@ class Runtime {
     void synchronize();
     int hotkey() const { return environment_.hotkey; }
     bool open_on_start() const { return environment_.open_on_start; }
+    bool fmg_colors() const { return environment_.fmg_colors; }
     const std::string &version() const { return environment_.executable_version; }
     const std::string &hotkey_name() const { return hotkey_name_; }
     const EffectCatalog &catalog() const { return validator().effects(); }

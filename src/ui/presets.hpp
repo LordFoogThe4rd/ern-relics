@@ -6,10 +6,19 @@
 #include <vector>
 
 namespace ern::ui {
+struct ImportDialog {
+    char code[2048]{};
+    char name[33]{};
+    std::string last_code;
+    std::string paste_error;
+    bool focus_code = false;
+};
+
 struct PresetBrowser {
     char name[33]{};
     std::string pending_delete;
     std::string pending_replace;
+    ImportDialog import_dialog;
     Notice feedback;
     std::string selected;
     ImGuiTextFilter filter;

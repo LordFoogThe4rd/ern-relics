@@ -21,6 +21,7 @@ struct EditorView {
     std::filesystem::path journal_path;
     int hotkey = 0x77;
     bool open_on_start = false;
+    bool fmg_colors = true;
     bool can_undo = false;
     std::shared_ptr<const std::vector<SavedPreset>> presets;
     std::optional<PresetStoreError> preset_error;
@@ -30,7 +31,7 @@ struct EditorView {
     const EffectCatalog &catalog() const { return rules->effects(); }
     const RelicCatalog &items() const { return rules->items(); }
     const GameAssets &assets() const { return *resources; }
-    CatalogPresentation presentation() const { return {*rules, *resources}; }
+    CatalogPresentation presentation() const { return {*rules, *resources, fmg_colors}; }
     bool worker_stopped() const { return !application_error.empty(); }
     bool editing_supported() const { return editing_lock_reason() == nullptr; }
     const char *editing_lock_reason() const {

@@ -2,6 +2,7 @@
 
 #include "data/preset_types.hpp"
 #include "relics/edit_result.hpp"
+#include "relics/preset_code.hpp"
 
 namespace ern::ui {
 inline std::string rejection_message(const EditRejected &rejected) {
@@ -66,5 +67,23 @@ inline std::string preset_store_message(PresetStoreError error) {
         return "Could not delete the preset.";
     }
     return "Unknown preset error.";
+}
+
+inline std::string preset_code_message(PresetCodeError error) {
+    switch (error) {
+    case PresetCodeError::Empty:
+        return "Slot previews appear here before you save or load.";
+    case PresetCodeError::UnsupportedVersion:
+        return "This preset code uses a format version this version of ERN Relics does not support.";
+    case PresetCodeError::InvalidFormat:
+        return "Not a valid preset code. Paste a full ERN1-... code or preset JSON.";
+    case PresetCodeError::ChecksumMismatch:
+        return "This preset code appears damaged or incomplete. Copy the full code and try again.";
+    case PresetCodeError::InvalidName:
+        return "This preset code contains an invalid preset name.";
+    case PresetCodeError::EmptyPreset:
+        return "This preset code contains no relic templates.";
+    }
+    return "Invalid preset code.";
 }
 } // namespace ern::ui

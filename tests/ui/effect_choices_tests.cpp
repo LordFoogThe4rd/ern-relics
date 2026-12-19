@@ -1,5 +1,6 @@
 #include "support/check.hpp"
 #include "support/synthetic_rules.hpp"
+#include "data/rich_text.hpp"
 #include "ui/effect_choices.hpp"
 #include <chrono>
 #include <iomanip>
@@ -96,6 +97,31 @@ void preparation() {
     require(invalid.curses && invalid.can_clear && available(choice(invalid, 900001)) &&
                 available(choice(invalid, 8100000)) && choice(invalid, 900001).tag.empty(),
             "Invalid mode did not expose every effect and curse in any field");
+
+    // Rich-text FMG strings classify and sort by stripped plain text while keeping spans.
+    inputs = fixture();
+    auto rich_assets = std::make_shared<ern::GameAssets>(*inputs.resources);
+    const auto set_rich = [&](std::int32_t id, std::string_view raw) {
+        auto parsed = ern::parse_fmg_text(raw);
+        rich_assets->effect_names[id] = std::move(parsed.plain);
+        if (!parsed.spans.empty())
+            rich_assets->effect_spans[id] = std::move(parsed.spans);
+    };
+    set_rich(7000400, "<font color=\"#4CE070\">Strength +1 (3%)</font>");
+    set_rich(7000601, "<font color=\"#FF9933\">[Wylder] Follow-up (10%)</font>");
+    inputs.resources = std::move(rich_assets);
+    const auto styled = ern::ui::prepare_effect_choices(inputs);
+    const auto &styled_attrs =
+        styled.groups[static_cast<std::size_t>(ern::EffectGroup::Attributes)];
+    const auto &styled_chars = styled.groups[static_cast<std::size_t>(ern::EffectGroup::Character)];
+    require(styled_attrs.size() == 3 && styled_attrs[0].id == 7000401 &&
+                styled_attrs[1].id == 7000400 &&
+                styled_attrs[1].description == "Strength +1 (3%)" &&
+                styled_attrs[1].spans.size() == 1 && styled_chars.size() == 1 &&
+                styled_chars[0].id == 7000601 &&
+                styled_chars[0].description == "[Wylder] Follow-up (10%)" &&
+                styled_chars[0].spans.size() == 1,
+            "Styled FMG strings broke category grouping, alphabetical order, or span retention");
 }
 
 void caching() {

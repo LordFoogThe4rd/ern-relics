@@ -7,7 +7,7 @@ leaving the game.
 - Edit normal relic effects and Deep Relic effects with their paired curses.
 - Search effects and check combinations against the active roll rules.
 - Stage changes across slots, apply them together, and undo the last batch.
-- Save equipped effects as presets and preview compatibility before loading them.
+- Save equipped effects as presets, share them as compact codes, and preview compatibility before loading them.
 
 Effect choices follow the roll rules in your active Mod Engine 3 profile.
 
@@ -46,7 +46,9 @@ changes persist after restarting.
 Drafts remain as you switch slots. **Discard changes** clears unapplied drafts.
 **Undo** restores the last applied batch. Returning to the title screen or changing
 character clears drafts and Undo. If Apply or Undo stops partway, completed changes
-stay in place and the overlay reports the failure.
+stay in place and the overlay reports the failure. Equipped rolled relics with
+illegal combinations or out-of-order effects are marked **Invalid** or **Unsorted**;
+use **Sort effects** on an unsorted relic to stage the canonical order.
 
 Only rolled relics are editable. The editor cannot create relics, change their
 color, or edit unequipped inventory. Apply requires a valid roll. Effects that
@@ -59,17 +61,21 @@ game or block controller input.
 
 Open **Presets** and click **Save preset** after entering a name to capture your
 equipped effects. Unapplied drafts and locked or invalid relics are omitted.
-Select a preset to preview compatibility, then click **Load into drafts** and
-review the changes before applying. Presets use your currently equipped relics.
-Files live in `presets/` beside the DLL.
+Select a preset to preview compatibility, click **Copy code** to share it as a
+compact `ERN1-` code, or click **Load into drafts** and review the changes
+before applying. Click **Import code** to paste a shared preset code (or preset
+JSON), preview its slots against your equipped relics, and either save it or
+load it directly into drafts. Presets use your currently equipped relics. Files
+live in `presets/` beside the DLL.
 
 ## Configuration and troubleshooting
 
-Set the hotkey and initial visibility in the installed `ern-relics.ini` beside
-the DLL. The [sample configuration](config/ern-relics.ini) shows the defaults.
-Hotkeys support **F1 through F24**, using Windows virtual-key codes, such as
-`0x77` for F8 or `0x78` for F9. Restart the game after changing the configuration.
-Keep the default reader settings for supported editing.
+Set the hotkey, initial visibility, and modded FMG color rendering in the
+installed `ern-relics.ini` beside the DLL. The
+[sample configuration](config/ern-relics.ini) shows the defaults. Hotkeys
+support **F1 through F24**, such as `F8` or `F9`. Restart the game after
+changing the configuration. Keep the default reader settings for supported
+editing.
 
 Open **Diagnostics** to see why editing is locked or assets are missing.
 For error details, check `ern-relics.log` beside the DLL.

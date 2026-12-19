@@ -243,6 +243,10 @@ RelicValidation RelicValidator::validate(std::uint32_t item_id, Effects effects,
                                         [](auto table) { return table != -1; });
     if (count != required)
         return Impossible{"This relic requires " + std::to_string(required) + " effect(s)."};
+    if (item->family != RelicFamily::Deep &&
+        std::any_of(effects.rows.begin(), effects.rows.end(),
+                    [](const auto &row) { return row.curse != UINT32_MAX; }))
+        return Impossible{"Normal relics cannot carry curses."};
     std::set<std::uint32_t> seen;
     std::set<int> compatibility;
     std::set<int> exclusivity;
