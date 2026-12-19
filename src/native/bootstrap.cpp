@@ -6,6 +6,7 @@
 #include "app/process_guard.hpp"
 #include "data/game_assets.hpp"
 #include "game/pattern.hpp"
+#include <algorithm>
 #include <charconv>
 #include <sstream>
 
@@ -82,6 +83,47 @@ bool read_live_memory(Address address, std::span<std::byte> destination) {
            copied == destination.size();
 }
 
+bool read_section_memory(Address section_address, std::span<std::byte> destination) {
+    if (section_address < 0x10000 || destination.empty() ||
+        section_address > UINTPTR_MAX - destination.size())
+        return false;
+    SYSTEM_INFO system_info{};
+    GetSystemInfo(&system_info);
+    const std::size_t page_size = system_info.dwPageSize ? system_info.dwPageSize : 4096;
+    bool read_any = false;
+    std::size_t offset = 0;
+    while (offset < destination.size()) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        const auto current = section_address + offset;
+        if (VirtualQuery(reinterpret_cast<const void *>(current), &mbi, sizeof(mbi)) == 0 ||
+            mbi.RegionSize == 0)
+            break;
+        const auto region_end =
+            reinterpret_cast<Address>(mbi.BaseAddress) + static_cast<Address>(mbi.RegionSize);
+        if (region_end <= current)
+            break;
+        const auto chunk_size =
+            std::min<std::size_t>(destination.size() - offset, region_end - current);
+        const bool readable =
+            mbi.State == MEM_COMMIT && (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0;
+        if (readable) {
+            if (read_live_memory(current, destination.subspan(offset, chunk_size))) {
+                read_any = true;
+            } else if (chunk_size > page_size) {
+                for (std::size_t page_offset = 0; page_offset < chunk_size;
+                     page_offset += page_size) {
+                    const auto slice = std::min(page_size, chunk_size - page_offset);
+                    if (read_live_memory(current + page_offset,
+                                         destination.subspan(offset + page_offset, slice)))
+                        read_any = true;
+                }
+            }
+        }
+        offset += chunk_size;
+    }
+    return read_any;
+}
+
 bool write_live_memory(Address address, std::span<const std::byte> bytes) {
     SIZE_T copied = 0;
     return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(address), bytes.data(),
@@ -114,7 +156,7 @@ std::variant<RelicRoots, std::string> locate_game_roots() {
             return std::string{"Cannot inspect the executable for relic signatures."};
         std::vector<std::byte> code(section.Misc.VirtualSize);
         const auto section_address = base + section.VirtualAddress;
-        if (!read_live_memory(section_address, code))
+        if (!read_section_memory(section_address, code))
             return std::string{"Cannot inspect the executable for relic signatures."};
         const auto item_pattern = parse_pattern(game_layout::item_signature);
         const auto game_pattern = parse_pattern(game_layout::game_signature);
