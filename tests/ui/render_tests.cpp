@@ -1139,6 +1139,35 @@ void invalid_effect_choices() {
             "Invalid mode did not enable every effect");
 }
 
+void picker_effect_ids() {
+    auto view = fixture(false, false);
+    Frame frame(1080.f, view);
+    ern::ui::EditorState state;
+    std::copy_n("7000400", sizeof("7000400"), state.effect_filter.InputBuf);
+    state.effect_filter.Build();
+    draw_editor(frame, view, state);
+    require(result_icons() == 1, "Searching by attach effect ID did not match the effect");
+    const auto &results = child("/effect-results_");
+    const auto ivory = ImGui::ColorConvertFloat4ToU32(ern::ui::ivory);
+    const auto muted = ImGui::ColorConvertFloat4ToU32(ern::ui::muted);
+    float desc_top = FLT_MAX, desc_bottom = -FLT_MAX, desc_right = -FLT_MAX;
+    for (const auto &v : results.DrawList->VtxBuffer)
+        if (v.col == ivory) {
+            desc_top = std::min(desc_top, v.pos.y);
+            desc_bottom = std::max(desc_bottom, v.pos.y);
+            desc_right = std::max(desc_right, v.pos.x);
+        }
+    require(desc_bottom > desc_top, "Filtered effect description was not rendered");
+    float id_left = FLT_MAX, id_right = -FLT_MAX;
+    for (const auto &v : results.DrawList->VtxBuffer)
+        if (v.col == muted && v.pos.y >= desc_top - 2.f && v.pos.y <= desc_bottom + 2.f) {
+            id_left = std::min(id_left, v.pos.x);
+            id_right = std::max(id_right, v.pos.x);
+        }
+    require(id_right > id_left && id_left > desc_right,
+            "Attach effect ID was not rendered beside the effect description");
+}
+
 void offscreen_result_icons() {
     auto view = fixture(true, true);
     auto assets = view.assets();
@@ -1584,6 +1613,7 @@ int main() {
             refreshed_icon_atlas();
             offscreen_result_icons();
             invalid_effect_choices();
+            picker_effect_ids();
             stopped_worker(720.f, false);
             stopped_worker(720.f, true);
             for (const float height : {720.f, 900.f, 1080.f, 1440.f, 2160.f}) {

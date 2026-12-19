@@ -3,6 +3,8 @@
 #include "ui/edit_feedback.hpp"
 #include "app/editor_view.hpp"
 #include <algorithm>
+#include <cfloat>
+#include <charconv>
 #include <cmath>
 #include <vector>
 
@@ -344,6 +346,57 @@ void effect_field(const EditorView &rt, EditorState &state, const Appearance &ap
     ImGui::PopID();
 }
 
+struct EffectRowTextLayout {
+    float height = 0.f;
+    ImVec2 id_offset{};
+};
+
+EffectRowTextLayout layout_effect_row(const std::string &description, float wrap_width,
+                                      float id_width, float id_gap) {
+    auto *font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    const char *text = description.c_str();
+    const char *end = text + description.size();
+    int line_count = 0;
+    float last_line_width = 0.f;
+    if (description.find('\n') == std::string::npos) {
+        const float full_width = font->CalcTextSizeA(size, FLT_MAX, 0, text, end).x;
+        if (wrap_width <= 0.f || full_width <= wrap_width) {
+            line_count = 1;
+            last_line_width = full_width;
+        }
+    }
+    if (line_count == 0) {
+        for (const char *line = text; line < end;) {
+            const auto *paragraph = std::find(line, end, '\n');
+            const char *next = wrap_width > 0.f
+                                   ? font->CalcWordWrapPosition(size, line, paragraph, wrap_width)
+                                   : paragraph;
+            if (next == line && line != paragraph) {
+                do {
+                    ++next;
+                } while (next < paragraph && (*next & 0xC0) == 0x80);
+            }
+            const char *visible_end = next;
+            while (visible_end > line &&
+                   (visible_end[-1] == ' ' || visible_end[-1] == '\t' || visible_end[-1] == '\r'))
+                --visible_end;
+            last_line_width = font->CalcTextSizeA(size, FLT_MAX, 0, line, visible_end).x;
+            ++line_count;
+            line = next == paragraph && paragraph < end ? paragraph + 1 : next;
+            while (line < end && (*line == ' ' || *line == '\t'))
+                ++line;
+        }
+        if (line_count == 0)
+            line_count = 1;
+    }
+    if (last_line_width == 0.f)
+        return {line_count * size, {0.f, (line_count - 1) * size}};
+    if (wrap_width <= 0.f || last_line_width + id_gap + id_width <= wrap_width)
+        return {line_count * size, {last_line_width + id_gap, (line_count - 1) * size}};
+    return {(line_count + 1) * size, {0.f, line_count * size}};
+}
+
 void effect_browser(const EditorView &rt, std::optional<EditorAction> &action, EditorState &state,
                     const Appearance &appearance, const Draft &draft) {
     const auto index = state.selected_effect;
@@ -413,15 +466,28 @@ void effect_browser(const EditorView &rt, std::optional<EditorAction> &action, E
     ImGui::BeginChild("effect-results", {0, results_height}, ImGuiChildFlags_Borders,
                       ImGuiWindowFlags_AlwaysVerticalScrollbar);
     bool previous_group = false;
+    std::string filter_text;
     for (const auto group : effect_groups) {
         if (state.group_filter && group != *state.group_filter)
             continue;
         bool group_started = false;
         for (const auto &choice : choices->groups[static_cast<std::size_t>(group)]) {
             const bool available = std::holds_alternative<AvailableChoice>(choice.validation);
-            if (!state.effect_filter.PassFilter(choice.description.c_str()) ||
-                (!available && (deep || !state.show_unavailable)))
+            if (!available && (deep || !state.show_unavailable))
                 continue;
+            char id_text[16];
+            const auto converted = std::to_chars(id_text, id_text + sizeof(id_text) - 1, choice.id);
+            *converted.ptr = '\0';
+            const auto id_len = static_cast<std::size_t>(converted.ptr - id_text);
+            if (state.effect_filter.IsActive()) {
+                filter_text.clear();
+                filter_text.append(choice.description);
+                filter_text.push_back(' ');
+                filter_text.append(id_text, id_len);
+                if (!state.effect_filter.PassFilter(filter_text.c_str(),
+                                                    filter_text.c_str() + filter_text.size()))
+                    continue;
+            }
             if (!group_started) {
                 if (previous_group)
                     ImGui::Spacing();
@@ -438,11 +504,11 @@ void effect_browser(const EditorView &rt, std::optional<EditorAction> &action, E
                     ? 0.f
                     : appearance.badge_size(choice.tag.c_str()).x + appearance.space(2);
             const float text_width = std::max(0.f, row_width - appearance.space(8) - tag_width);
+            const float id_width = ImGui::CalcTextSize(id_text, id_text + id_len).x;
+            const auto text_layout =
+                layout_effect_row(choice.description, text_width, id_width, appearance.space(2));
             const float row_height =
-                std::max(
-                    appearance.space(5),
-                    ImGui::CalcTextSize(choice.description.c_str(), nullptr, false, text_width).y) +
-                appearance.space(2);
+                std::max(appearance.space(5), text_layout.height) + appearance.space(2);
             if (ImGui::Selectable("##choice", effect_at(draft.effects, index) == choice.id, 0,
                                   {0, row_height})) {
                 action = SetEffect{state.selected, index, choice.id};
@@ -454,17 +520,27 @@ void effect_browser(const EditorView &rt, std::optional<EditorAction> &action, E
                 ImGui::PopID();
                 continue;
             }
-            const auto ink = text_ink(choice.description.c_str(), nullptr, 0, text_width);
+            auto ink = text_ink(choice.description.c_str(), nullptr, 0, text_width);
+            const auto id_ink = text_ink(id_text);
+            ink.x = std::min(ink.x, text_layout.id_offset.y + id_ink.x);
+            ink.y = std::max(ink.y, text_layout.id_offset.y + id_ink.y);
             const auto alignment = align_row(row.y, row_height, appearance.space(5), ink);
             appearance.effect_icon(rt.presentation(), choice.id,
                                    {row.x + appearance.space(1), alignment.icon_y},
                                    appearance.space(5), !available);
             const ImVec4 text_clip{row.x + appearance.space(8), row.y,
                                    row.x + row_width - tag_width, row.y + row_height};
-            if (text_width > 0)
-                ImGui::GetWindowDrawList()->AddText(
-                    nullptr, 0, {text_clip.x, alignment.text_y}, ImGui::GetColorU32(ivory),
-                    choice.description.c_str(), nullptr, text_width, &text_clip);
+            if (text_width > 0) {
+                auto *draw = ImGui::GetWindowDrawList();
+                draw->AddText(nullptr, 0, {text_clip.x, alignment.text_y},
+                              ImGui::GetColorU32(ivory), choice.description.c_str(), nullptr,
+                              text_width, &text_clip);
+                draw->AddText(nullptr, 0,
+                              {text_clip.x + text_layout.id_offset.x,
+                               alignment.text_y + text_layout.id_offset.y},
+                              ImGui::GetColorU32(muted), id_text, id_text + id_len, 0.f,
+                              &text_clip);
+            }
             bool tag_hovered = false;
             if (!choice.tag.empty()) {
                 tag_hovered = appearance.trailing_badge(
